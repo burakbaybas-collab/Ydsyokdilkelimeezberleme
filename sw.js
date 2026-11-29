@@ -1,5 +1,5 @@
 // Çevrimdışı çalışma için önbellek. Dosyaları güncellediğinde VERSION'ı artır.
-const VERSION = "yds-kelime-v1";
+const VERSION = "yds-kelime-v2";
 const ASSETS = [
   "./", "index.html", "styles.css", "app.js", "words.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png",

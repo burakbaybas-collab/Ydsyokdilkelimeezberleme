@@ -1,0 +1,19 @@
+{
+  "name": "yds-kelime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "YDS ve YÖKDİL için İngilizce kelime ezberleme uygulaması",
+  "scripts": {
+    "www": "rm -rf www && mkdir www && cp -r index.html styles.css app.js words.js manifest.webmanifest icons www/"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.0",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.0",
+    "@capacitor-community/text-to-speech": "8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "8.6.0"
+  }
+}

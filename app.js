@@ -131,10 +131,24 @@ function pickVoice() {
   enVoice = vs.find((v) => /en[-_]US/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
 }
 if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+// Android uygulaması (APK) içinde mi çalışıyoruz?
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const PLUG = (NATIVE && window.Capacitor.Plugins) || {};
+function stopSpeak() {
+  if (PLUG.TextToSpeech) PLUG.TextToSpeech.stop().catch(() => { });
+  else if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
 function speak(text) {
+  text = text.replace(/\.\.\./g, "");
+  if (PLUG.TextToSpeech) {
+    PLUG.TextToSpeech.stop().catch(() => { }).then(() =>
+      PLUG.TextToSpeech.speak({ text, lang: "en-US", rate: 0.9 })
+    ).catch(() => toast("Seslendirme için telefonda İngilizce ses paketi gerekli"));
+    return;
+  }
   if (!("speechSynthesis" in window)) { toast("Bu cihazda seslendirme desteklenmiyor"); return; }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\.\.\./g, ""));
+  const u = new SpeechSynthesisUtterance(text);
   u.lang = "en-US"; u.rate = 0.9;
   if (enVoice) u.voice = enVoice;
   speechSynthesis.speak(u);
@@ -192,7 +206,7 @@ let current = "home";
 let backHandler = null;
 function go(tab) {
   current = tab; backHandler = null;
-  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  stopSpeak();
   rollDay(); setTab(tab); window.scrollTo(0, 0);
   ({ home: renderHome, study: renderStudyIntro, quiz: renderQuizSetup, list: renderList, settings: renderSettings })[tab]();
 }
@@ -714,8 +728,9 @@ function renderSettings() {
     <div class="section-title">Yedekleme</div>
     <div class="card">
       <p class="small muted" style="margin-top:0">İlerlemen sadece bu telefonda saklanır. Telefon değiştirirken yedeğini al.</p>
-      <div class="btn-row"><button class="btn" id="exp">Yedeği İndir</button><button class="btn" id="imp">Yedeği Yükle</button></div>
+      <div class="btn-row"><button class="btn" id="exp">${NATIVE ? "Yedeği Kopyala" : "Yedeği İndir"}</button><button class="btn" id="imp">Yedeği Yükle</button></div>
       <input type="file" id="impFile" accept="application/json,.json" hidden>
+      <div id="bkBox"></div>
       <div style="height:10px"></div>
       <button class="btn danger" id="reset">Tüm İlerlemeyi Sıfırla</button>
     </div>
@@ -732,24 +747,42 @@ function renderSettings() {
     state.custom.push({ w, p: $("#np").value, t, s: $("#ns").value.trim(), e: $("#ne").value.trim() });
     save(); refreshWords(); toast(`"${w}" eklendi`); renderSettings();
   };
-  $("#exp").onclick = () => {
+  $("#exp").onclick = async () => {
+    const json = JSON.stringify(state);
+    if (NATIVE) {
+      $("#bkBox").innerHTML = `<p class="small muted">Aşağıdaki metin senin yedeğin. Kopyalayıp kendine mesaj/not olarak gönder.</p>
+        <textarea class="input" id="bkText" rows="5" readonly>${esc(json)}</textarea>`;
+      const ta = $("#bkText"); ta.focus(); ta.select();
+      try { await navigator.clipboard.writeText(json); toast("Yedek panoya kopyalandı"); }
+      catch (e) { try { document.execCommand("copy"); toast("Yedek panoya kopyalandı"); } catch (e2) { toast("Metni seçip kopyala"); } }
+      return;
+    }
     const blob = new Blob([JSON.stringify(state, null, 1)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = `yds-kelime-yedek-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
-  $("#imp").onclick = () => $("#impFile").click();
+  $("#imp").onclick = () => {
+    if (!NATIVE) return $("#impFile").click();
+    $("#bkBox").innerHTML = `<p class="small muted">Daha önce kopyaladığın yedek metnini buraya yapıştır.</p>
+      <textarea class="input" id="bkText" rows="5" placeholder="{...}"></textarea>
+      <button class="btn primary" id="bkLoad">Yükle</button>`;
+    $("#bkLoad").onclick = () => importBackup($("#bkText").value);
+  };
   $("#impFile").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
+    importBackup(await f.text());
+  };
+  function importBackup(text) {
     try {
-      const data = JSON.parse(await f.text());
+      const data = JSON.parse(text);
       if (!data || typeof data.cards !== "object") throw new Error("format");
       if (!confirm("Mevcut ilerlemenin yerine yedek yüklenecek. Emin misin?")) return;
       const d = defaultState();
       state = { ...d, ...data, settings: { ...d.settings, ...(data.settings || {}) } };
       save(); refreshWords(); applyTheme(); toast("Yedek yüklendi"); renderSettings();
-    } catch (err) { toast("Geçersiz yedek dosyası"); }
-  };
+    } catch (err) { toast("Geçersiz yedek"); }
+  }
   $("#reset").onclick = () => {
     if (!confirm("Tüm ilerleme, seri ve özel kelimeler silinecek. Emin misin?")) return;
     state = defaultState(); save(); refreshWords(); applyTheme(); toast("Sıfırlandı"); go("home");
@@ -762,6 +795,15 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyThe
 rollDay();
 go("home");
 
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+// Android geri tuşu: önce iç ekrandan çık, ana sayfadaysa uygulamayı kapat
+if (PLUG.App) {
+  PLUG.App.addListener("backButton", () => {
+    if (backHandler) backHandler();
+    else if (current !== "home") go("home");
+    else PLUG.App.exitApp();
+  });
+}
+
+if (!NATIVE && "serviceWorker" in navigator && location.protocol !== "file:") {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => { }));
 }

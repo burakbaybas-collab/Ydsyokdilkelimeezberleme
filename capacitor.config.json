@@ -1,0 +1,8 @@
+{
+  "appId": "com.ydskelime.app",
+  "appName": "YDS Kelime",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#f5f6fa"
+  }
+}
