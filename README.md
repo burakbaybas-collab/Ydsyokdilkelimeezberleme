@@ -10,6 +10,7 @@ Android telefonda çalışan, internetsiz kullanılabilen İngilizce kelime ezbe
 - **Pratik:** Slayt gösterisi, kart kaydırma, dinleme, yazma, çeviri testi, boşluk doldurma, eş anlamlılar, özel test; süre takibi ve günlük pratik hedefi.
 - **Okuma:** YDS tarzı 12 akademik metin; kelimelere dokununca anlam, Türkçe çeviri, sesli dinleme.
 - **İlerleme:** Seri, son 7 gün grafiği, 20'şer kelimelik seviyeler, tüm kelimeler ve favoriler listesi.
+- **Toplu kelime ekleme:** Word (.docx), Excel (.xlsx), PDF, CSV, TXT ya da yapıştırılan listeden; önizlemede düzeltip seçerek ekle. Her liste İlerleme → Seviyeler'de ayrı deste olur. Dosyalar telefonda okunur, hiçbir yere gönderilmez ([fflate](https://github.com/101arrowz/fflate) ve [pdf.js](https://github.com/mozilla/pdf.js) ile, `vendor/`).
 - **428 hazır kelime** (YDS/YÖKDİL'de sık çıkan fiil, sıfat, isim, zarf, phrasal verb ve bağlaçlar), kendi kelimeni ekleme, günlük hatırlatma bildirimi, koyu tema, yedekleme.
 
 ## Telefona kurulum (APK)

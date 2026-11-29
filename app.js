@@ -245,8 +245,13 @@ function buildDecks() {
   for (let i = 0; i < base.length; i += DECK_SIZE) DECKS.push(base.slice(i, i + DECK_SIZE));
   if (DECKS.length > 1 && DECKS[DECKS.length - 1].length < DECK_SIZE / 2) { const last = DECKS.pop(); DECKS[DECKS.length - 1].push(...last); }
   DECKS = DECKS.map((words, i) => ({ id: i, name: `Seviye ${i + 1}`, words }));
-  const custom = WORDLIST.filter((x) => x.custom).map((x) => x.w);
-  if (custom.length) DECKS.push({ id: DECKS.length, name: "Kendi Kelimelerim", words: custom, custom: true });
+  // kullanıcının eklediği kelimeler: her liste (dosya) ayrı, 20'şerlik desteler
+  const groups = {};
+  for (const x of WORDLIST.filter((y) => y.custom)) (groups[x.src || "Kendi Kelimelerim"] ||= []).push(x.w);
+  for (const [src, ws] of Object.entries(groups)) {
+    const parts = Math.ceil(ws.length / DECK_SIZE);
+    for (let i = 0; i < parts; i++) DECKS.push({ id: DECKS.length, name: parts > 1 ? `${src} · ${i + 1}` : src, words: ws.slice(i * DECK_SIZE, (i + 1) * DECK_SIZE), custom: true, src });
+  }
 }
 function deckStats(d) {
   let seen = 0, mastered = 0, due = 0;
@@ -977,9 +982,18 @@ function renderDeck(i) {
       <button class="btn" id="dtest" ${words.length >= 4 ? "" : "disabled"}>Test et</button>
       <button class="btn" id="drev" ${s.due ? "" : "disabled"}>Tekrar et${s.due ? ` (${s.due})` : ""}</button>
     </div>
+    ${d.custom ? `<div style="height:10px"></div><button class="btn danger" id="delList">"${esc(d.src)}" listesini sil</button>` : ""}
     <div class="section-title">Bu seviyedeki kelimeler</div>
     <div class="card" style="padding:6px 14px">${words.map((x) => `<div class="mini-row"><span class="dot ${statusOf(x.w)}"></span><b>${esc(x.w)}</b><span class="muted small ell">${esc(x.t)}</span></div>`).join("")}</div>`;
   $("#learn").onclick = () => startLearn({ cands: d.words, back });
+  if (d.custom) $("#delList").onclick = () => {
+    const ws = state.custom.filter((x) => (x.src || "Kendi Kelimelerim") === d.src);
+    if (!confirm(`"${d.src}" listesindeki ${ws.length} kelime ve ilerlemeleri silinsin mi?`)) return;
+    const del = new Set(ws.map((x) => x.w));
+    state.custom = state.custom.filter((x) => !del.has(x.w));
+    for (const w of del) delete state.cards[w];
+    save(); refreshWords(); toast("Liste silindi"); go("progress");
+  };
   $("#dtest").onclick = () => startCustomQuiz({ type: "mix", count: 20, pool: "all", cat: "all", words: d.words, title: `${d.name} testi bitti!` });
   $("#drev").onclick = () => startReview({ words: d.words, onFinish: (ss) => celebrate({ icon: "🔁", ring: "✓", title: "Tekrar tamamlandı!", text: `${ss.words.size} kelimeyi tekrarladın.`, primary: { label: "Devam et", fn: () => withStreak(back) } }) });
 }
@@ -1086,6 +1100,129 @@ function openWordSheet(w, onChange) {
   $("#sStar").onclick = () => { toggleStar(w); closeSheet(); onChange && onChange(); openWordSheet(w, onChange); };
 }
 function closeSheet() { const s = $("#sheet"); if (s) s.remove(); }
+
+// ============ TOPLU KELİME EKLEME ============
+let imp = null; // { src, items: [{w,t,s,e,p,on,dup}] }
+function renderImport() {
+  immersive(false);
+  setTitle("Toplu kelime ekle", true);
+  backHandler = () => { imp = null; go("settings"); };
+  view.innerHTML = `
+    <div class="card">
+      <b>📄 Dosyadan ekle</b>
+      <p class="small muted" style="margin:6px 0 12px">Word (.docx), Excel (.xlsx), PDF, CSV veya TXT dosyası seç. Dosya telefonunda okunur, hiçbir yere gönderilmez.</p>
+      <button class="btn primary" id="pickFile">Dosya seç</button>
+      <input type="file" id="impWords" accept=".docx,.xlsx,.pdf,.csv,.txt,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <div id="impStatus" class="small muted" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <b>📋 Liste yapıştır</b>
+      <p class="small muted" style="margin:6px 0 10px">Her satıra bir kelime yaz ya da bir yerden kopyalayıp yapıştır.</p>
+      <textarea class="input paste" id="pasteBox" rows="6" placeholder="abandon - terk etmek&#10;deplete: tüketmek&#10;carry out = yürütmek"></textarea>
+      <button class="btn" id="parsePaste">Listeyi oku</button>
+    </div>
+    <div class="card small">
+      <b>Hangi biçimler tanınır?</b>
+      <ul class="fmt">
+        <li><b>Tablo / Excel sütunları:</b> Kelime | Anlam | Eş anlamlılar (isteğe bağlı) | Örnek cümle (isteğe bağlı)</li>
+        <li><code>abandon - terk etmek</code> · <code>abandon: terk etmek</code> · <code>abandon = terk etmek</code></li>
+        <li><code>1. abandon (v) terk etmek</code> · <code>• abandon – terk etmek</code></li>
+        <li>Ters sıra da olur: <code>terk etmek - abandon</code></li>
+        <li>Sadece İngilizce kelimeler: anlamlarını önizlemede yazabilirsin.</li>
+      </ul>
+      <p class="muted" style="margin:6px 0 0">Eski .doc/.xls dosyalarını önce .docx/.xlsx olarak kaydet. Taranmış (resim) PDF'lerden metin okunamaz.</p>
+    </div>`;
+  $("#pickFile").onclick = () => $("#impWords").click();
+  $("#impWords").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const status = $("#impStatus");
+    status.textContent = "Dosya okunuyor…";
+    try {
+      const rows = await Importer.readFile(f, (p, n) => { status.textContent = `PDF okunuyor… sayfa ${p}/${n}`; });
+      const items = Importer.parse(rows);
+      if (!items.length) { status.innerHTML = `<span style="color:var(--bad)">Bu dosyada kelime listesi bulunamadı. Biçimin "kelime - anlam" ya da tablo olduğundan emin ol.</span>`; return; }
+      startPreview(f.name.replace(/\.[^.]+$/, ""), items);
+    } catch (err) {
+      status.innerHTML = `<span style="color:var(--bad)">${esc(err.message || "Dosya okunamadı")}</span>`;
+    } finally { e.target.value = ""; }
+  };
+  $("#parsePaste").onclick = () => {
+    const txt = $("#pasteBox").value;
+    if (!txt.trim()) return toast("Önce listeyi yapıştır");
+    const items = Importer.parse(Importer.readText(txt));
+    if (!items.length) return toast("Listede kelime bulunamadı");
+    startPreview("Yapıştırılan liste", items);
+  };
+}
+
+function startPreview(src, items) {
+  for (const it of items) {
+    it.dup = !!(WMAP[it.w] || WMAP[it.w.toLowerCase()]);
+    it.on = !it.dup && !!it.t;
+  }
+  imp = { src: src.slice(0, 40), items, limit: 150 };
+  renderPreview();
+}
+function renderPreview() {
+  const it = imp.items;
+  const on = it.filter((x) => x.on).length, dup = it.filter((x) => x.dup).length, miss = it.filter((x) => !x.dup && !x.t).length;
+  setTitle("Önizleme", true);
+  backHandler = () => renderImport();
+  const posSel = (i, v) => `<select class="pv-pos" data-i="${i}">${Object.entries(POS_SHORT).map(([k, n]) => `<option value="${k}" ${k === v ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  view.innerHTML = `
+    <div class="card">
+      <div class="small muted">Liste adı</div>
+      <input class="input" id="srcName" value="${esc(imp.src)}" maxlength="40" style="margin:4px 0 8px">
+      <div class="row small" style="flex-wrap:wrap;gap:6px 12px">
+        <span><b>${it.length}</b> kelime bulundu</span>
+        ${dup ? `<span class="muted">${dup} tanesi zaten listede</span>` : ""}
+        ${miss ? `<span style="color:var(--hard)">${miss} tanesinin anlamı eksik</span>` : ""}
+      </div>
+      <div class="row" style="margin-top:10px;gap:8px"><button class="mini" id="allOn">Tümünü seç</button><button class="mini" id="allOff">Hiçbirini seçme</button></div>
+    </div>
+    <div class="pv-list">${it.slice(0, imp.limit).map((x, i) => `
+      <div class="pv-item ${x.on ? "on" : ""} ${x.dup ? "dup" : ""}">
+        <label class="pv-check"><input type="checkbox" data-i="${i}" ${x.on ? "checked" : ""} ${x.dup ? "disabled" : ""}></label>
+        <div class="pv-body">
+          <div class="row"><b class="pv-w">${esc(x.w)}</b>${x.dup ? `<span class="pos">zaten var</span>` : posSel(i, x.p)}</div>
+          ${x.dup ? `<div class="small muted">${esc(WMAP[x.w]?.t || "")}</div>` : `<input class="pv-t ${x.t ? "" : "miss"}" data-i="${i}" value="${esc(x.t)}" placeholder="Türkçe anlamını yaz…">`}
+          ${x.s && !x.dup ? `<div class="small muted">≈ ${esc(x.s)}</div>` : ""}
+        </div>
+      </div>`).join("")}</div>
+    ${it.length > imp.limit ? `<button class="btn ghost" id="pvMore">Daha fazla göster (${it.length - imp.limit})</button><div style="height:10px"></div>` : ""}
+    <div class="pv-foot"><button class="btn primary" id="pvAdd" ${on ? "" : "disabled"}>${on} kelimeyi ekle</button></div>`;
+  view.querySelectorAll(".pv-check input").forEach((c) => c.onchange = () => {
+    const x = it[+c.dataset.i];
+    if (c.checked && !x.t) { c.checked = false; toast("Önce Türkçe anlamını yaz"); view.querySelector(`.pv-t[data-i="${c.dataset.i}"]`)?.focus(); return; }
+    x.on = c.checked; renderPreviewKeepScroll();
+  });
+  view.querySelectorAll(".pv-t").forEach((inp) => {
+    inp.oninput = () => { const x = it[+inp.dataset.i]; x.t = inp.value.trim(); inp.classList.toggle("miss", !x.t); };
+    inp.onchange = () => { const x = it[+inp.dataset.i]; x.on = !!x.t; renderPreviewKeepScroll(); };
+  });
+  view.querySelectorAll(".pv-pos").forEach((s) => s.onchange = () => { it[+s.dataset.i].p = s.value; });
+  $("#srcName").oninput = (e) => { imp.src = e.target.value; };
+  $("#allOn").onclick = () => { it.forEach((x) => { if (!x.dup && x.t) x.on = true; }); renderPreviewKeepScroll(); };
+  $("#allOff").onclick = () => { it.forEach((x) => { x.on = false; }); renderPreviewKeepScroll(); };
+  const more = $("#pvMore"); if (more) more.onclick = () => { imp.limit += 300; renderPreviewKeepScroll(); };
+  $("#pvAdd").onclick = commitImport;
+}
+function renderPreviewKeepScroll() { const y = window.scrollY; renderPreview(); window.scrollTo(0, y); }
+
+function commitImport() {
+  const src = (imp.src || "").trim() || "Kendi Kelimelerim";
+  const add = imp.items.filter((x) => x.on && x.t && !WMAP[x.w]);
+  for (const x of add) state.custom.push({ w: x.w, p: x.p, t: x.t, s: x.s || "", e: x.e || "", src });
+  save(); refreshWords();
+  const words = add.map((x) => x.w);
+  imp = null;
+  celebrate({
+    icon: "📥", ring: `+${words.length}`, title: `${words.length} kelime eklendi!`,
+    text: `"${esc(src)}" listesi İlerleme → Seviyeler bölümünde. Günlük derslerde önce bu kelimeler gelir.`,
+    primary: { label: "Hemen öğrenmeye başla", fn: () => startLearn({ cands: words, back: () => go("home") }) },
+    secondary: { label: "Tamam", fn: () => go("progress") },
+  });
+}
 
 // ============ KELİME LİSTESİ ============
 let listState = { q: "", cat: "all", status: "all", open: null, limit: 60 };
@@ -1198,6 +1335,9 @@ function renderSettings() {
 
     <div class="section-title">Kendi kelimeni ekle</div>
     <div class="card">
+      <button class="btn primary" id="bulkBtn">📄 Dosyadan / listeden toplu ekle</button>
+      <p class="small muted center" style="margin:8px 0 14px">Word, Excel, PDF, CSV, TXT ya da kopyala-yapıştır</p>
+      <div class="small muted" style="margin-bottom:8px;font-weight:700">Tek kelime ekle</div>
       <input class="input" id="nw" placeholder="İngilizce kelime (ör. alleviate)" autocapitalize="off" autocomplete="off">
       <input class="input" id="nt" placeholder="Türkçe anlamı (ör. hafifletmek)">
       <input class="input" id="ns" placeholder="Eş anlamlılar (isteğe bağlı, virgülle)">
@@ -1235,6 +1375,7 @@ function renderSettings() {
   };
   const ra = $("#remindAt");
   if (ra) ra.onchange = async (e) => { if (!e.target.value) return; s.remindAt = e.target.value; save(); await scheduleReminder(); toast(`Hatırlatma: her gün ${s.remindAt}`); };
+  $("#bulkBtn").onclick = () => renderImport();
   $("#addBtn").onclick = () => {
     const w = $("#nw").value.trim(), t = $("#nt").value.trim();
     if (!w || !t) return toast("Kelime ve anlam gerekli");

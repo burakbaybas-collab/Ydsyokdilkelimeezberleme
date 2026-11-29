@@ -4,7 +4,7 @@
   "private": true,
   "description": "YDS ve YÖKDİL için İngilizce kelime ezberleme uygulaması",
   "scripts": {
-    "www": "rm -rf www && mkdir www && cp -r index.html styles.css app.js words.js stories.js manifest.webmanifest icons www/"
+    "www": "rm -rf www && mkdir www && cp -r index.html styles.css app.js words.js stories.js importer.js manifest.webmanifest icons vendor www/"
   },
   "dependencies": {
     "@capacitor/android": "8.6.0",
