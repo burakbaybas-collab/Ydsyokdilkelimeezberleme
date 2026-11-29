@@ -4,16 +4,13 @@ Android telefonda çalışan, internetsiz kullanılabilen İngilizce kelime ezbe
 
 ## Özellikler
 
-- **428 hazır kelime:** YDS/YÖKDİL'de sık çıkan fiiller, sıfatlar, isimler, zarflar, phrasal verb'ler ve bağlaçlar. Her kelimenin Türkçe anlamı, eş anlamlıları ve örnek cümlesi var.
-- **Aralıklı tekrar (SRS):** Bildiğin kelimeleri seyrek, zorlandıklarını sık sorar. Günlük yeni kelime sayısı ayarlanabilir.
-- **Testler:** İngilizce→Türkçe, Türkçe→İngilizce, eş anlamlı bulma, cümlede boşluk doldurma (sınav formatı). Yanlışlar "Zor Kelimeler" listesine düşer.
-- **Kaydırmalı kartlar:** Sağa kaydır = biliyorum, sola = bilmiyorum, dokun = çevir.
-- **Seviyeler:** 20'şer kelimelik desteler; bir seviyenin %80'i çalışılınca sıradaki açılır.
-- **Okuma:** YDS tarzı 12 kısa akademik metin; kelimelere dokununca anlamı açılır, Türkçe çeviri ve sesli dinleme var.
-- **Günlük hatırlatma:** Seçilen saatte telefon bildirimi (APK sürümünde).
-- **Telaffuz:** Telefonun İngilizce sesiyle kelimeyi okur.
-- **Kelime listesi:** Arama, kategori/durum filtresi, yıldızlama.
-- **Kendi kelimeni ekle**, yedeği indir/yükle, koyu tema, günlük seri.
+- **Günlük plan:** Tekrar et → Yeni kelimeler öğren (günlük hedef) → Zor kelimeler → Günün okuması. Her görev bir öncekini bitirince açılır.
+- **Yeni kelime dersi:** "Öğrenmek istiyorum / Bunu biliyorum" ile 5 kelime seç; tanıtım ve anlam kartlarından sonra çeviri, dinleme, boşluk doldurma ve yazma alıştırmaları. Sonunda kelimeler koleksiyona eklenir (♥ ile favori).
+- **Aralıklı tekrar:** Kartı sağa kaydır = biliyorum, sola = bilmiyorum, dokun = çevir.
+- **Pratik:** Slayt gösterisi, kart kaydırma, dinleme, yazma, çeviri testi, boşluk doldurma, eş anlamlılar, özel test; süre takibi ve günlük pratik hedefi.
+- **Okuma:** YDS tarzı 12 akademik metin; kelimelere dokununca anlam, Türkçe çeviri, sesli dinleme.
+- **İlerleme:** Seri, son 7 gün grafiği, 20'şer kelimelik seviyeler, tüm kelimeler ve favoriler listesi.
+- **428 hazır kelime** (YDS/YÖKDİL'de sık çıkan fiil, sıfat, isim, zarf, phrasal verb ve bağlaçlar), kendi kelimeni ekleme, günlük hatırlatma bildirimi, koyu tema, yedekleme.
 
 ## Telefona kurulum (APK)
 
