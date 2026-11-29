@@ -14,9 +14,10 @@ const POS_SHORT = { v: "fiil", n: "isim", adj: "sıfat", adv: "zarf", phr: "phra
 const defaultState = () => ({
   cards: {},          // kelime -> { i: aralık(gün), e: kolaylık, d: vade(ms), r: tekrar, l: hata, star, qw: test hatası }
   custom: [],         // kullanıcının eklediği kelimeler
-  settings: { newPerDay: 15, dir: "en", autoSpeak: false, theme: "auto", cat: "all" },
+  settings: { newPerDay: 15, dir: "en", autoSpeak: false, theme: "auto", cat: "all", remind: false, remindAt: "20:00", showTr: false },
   today: { date: "", newDone: 0, reviews: 0 },
   history: {},        // "YYYY-MM-DD" -> çalışılan kart sayısı
+  read: {},           // okunan metinler
 });
 
 let state = load();
@@ -55,7 +56,7 @@ function allWords() {
 let WORDLIST = allWords();
 const byWord = () => Object.fromEntries(WORDLIST.map((x) => [x.w, x]));
 let WMAP = byWord();
-function refreshWords() { WORDLIST = allWords(); WMAP = byWord(); }
+function refreshWords() { WORDLIST = allWords(); WMAP = byWord(); if (typeof buildDecks === "function") buildDecks(); }
 
 function cardOf(w) { return state.cards[w]; }
 function statusOf(w) {
@@ -205,13 +206,47 @@ function catChips(active, onPick, includeStar = true) {
 let current = "home";
 let backHandler = null;
 function go(tab) {
-  current = tab; backHandler = null;
-  stopSpeak();
+  current = tab; backHandler = null; session = null;
+  stopSpeak(); closeSheet();
   rollDay(); setTab(tab); window.scrollTo(0, 0);
-  ({ home: renderHome, study: renderStudyIntro, quiz: renderQuizSetup, list: renderList, settings: renderSettings })[tab]();
+  ({ home: renderHome, study: renderStudyIntro, read: renderRead, quiz: renderQuizSetup, list: renderList, settings: renderSettings })[tab]();
 }
 document.querySelectorAll(".tabbar button").forEach((b) => b.onclick = () => go(b.dataset.tab));
 $("#backBtn").onclick = () => (backHandler ? backHandler() : go(current));
+$("#settingsBtn").onclick = () => go("settings");
+
+// ============ Seviyeler (desteler) ============
+const DECK_SIZE = 20;
+let DECKS = [];
+function buildDecks() {
+  const base = WORDLIST.filter((x) => !x.custom).sort((a, b) => hash(a.w) - hash(b.w)).map((x) => x.w);
+  DECKS = [];
+  for (let i = 0; i < base.length; i += DECK_SIZE) DECKS.push(base.slice(i, i + DECK_SIZE));
+  // çok küçük kalan son desteyi bir öncekiyle birleştir
+  if (DECKS.length > 1 && DECKS[DECKS.length - 1].length < DECK_SIZE / 2) { const last = DECKS.pop(); DECKS[DECKS.length - 1].push(...last); }
+  DECKS = DECKS.map((words, i) => ({ id: i, name: `Seviye ${i + 1}`, words }));
+  const custom = WORDLIST.filter((x) => x.custom).map((x) => x.w);
+  if (custom.length) DECKS.push({ id: DECKS.length, name: "Kendi Kelimelerim", words: custom, custom: true });
+}
+function deckStats(d) {
+  let seen = 0, mastered = 0, due = 0;
+  const end = startOfToday() + DAY;
+  for (const w of d.words) {
+    const s = statusOf(w);
+    if (s !== "new") { seen++; if (state.cards[w].d < end) due++; }
+    if (s === "mastered") mastered++;
+  }
+  return { seen, mastered, due, total: d.words.length, pct: d.words.length ? seen / d.words.length : 0 };
+}
+function deckUnlocked(i) {
+  const d = DECKS[i];
+  if (i === 0 || d.custom) return true;
+  if (deckStats(d).seen > 0) return true;
+  return deckStats(DECKS[i - 1]).pct >= 0.8;
+}
+function currentDeck() {
+  return DECKS.find((d, i) => !d.custom && deckUnlocked(i) && deckStats(d).pct < 1) || DECKS[0];
+}
 
 // ============ ANA SAYFA ============
 let deferredInstall = null;
@@ -227,12 +262,8 @@ function renderHome() {
   const goal = state.today.reviews + due + newToday;
   const pct = goal ? Math.min(1, state.today.reviews / goal) : 1;
   const C = 2 * Math.PI * 42;
-
-  const catRows = Object.entries(POS).map(([k, v]) => {
-    const ws = WORDLIST.filter((x) => x.p === k);
-    const learned = ws.filter((x) => statusOf(x.w) !== "new").length;
-    return `<div class="cat-row"><span>${v}</span><span class="muted small">${learned} / ${ws.length}</span><div class="progress"><i style="width:${ws.length ? (learned / ws.length) * 100 : 0}%"></i></div></div>`;
-  }).join("");
+  const cd = currentDeck(), cs = deckStats(cd);
+  const unread = STORIES.find((s) => !state.read[s.id]);
 
   view.innerHTML = `
     <div class="card hero">
@@ -249,7 +280,17 @@ function renderHome() {
       </div>
     </div>
     <button class="btn primary" id="startBtn">${due + newToday ? "Çalışmaya Başla" : "Ekstra Çalış"}</button>
-    <div style="height:10px"></div>
+
+    <div class="section-title">Kaldığın yer</div>
+    <button class="card deck-cta" id="deckBtn">
+      <div class="row"><b>${esc(cd.name)}</b><span class="spacer"></span><span class="muted small">${cs.seen}/${cs.total} kelime</span></div>
+      <div class="progress" style="margin-top:10px"><i style="width:${cs.pct * 100}%"></i></div>
+    </button>
+    ${unread ? `<button class="card deck-cta" id="storyBtn">
+      <div class="small muted">📖 Okuma önerisi · ${esc(unread.topic)}</div>
+      <div style="font-weight:700;margin-top:4px">${esc(unread.title)}</div>
+      <div class="small muted">${esc(unread.tr)}</div>
+    </button>` : ""}
     <div class="btn-row">
       <button class="btn" id="quizBtn">Hızlı Test</button>
       <button class="btn" id="hardBtn">Zor Kelimeler</button>
@@ -262,10 +303,11 @@ function renderHome() {
       <div class="stat learning"><b>${nLearn}</b><span>Öğreniliyor</span></div>
       <div class="stat mastered"><b>${nMast}</b><span>Öğrenildi</span></div>
     </div>
-    <div class="card">${catRows}</div>
-    <p class="muted small center">İpucu: "Öğrenildi" = ${MASTERED_DAYS}+ gün aralıkla doğru hatırlanan kelime.</p>
+    <p class="muted small center">"Öğrenildi" = ${MASTERED_DAYS}+ gün aralıkla doğru hatırlanan kelime.</p>
   `;
-  $("#startBtn").onclick = () => { go("study"); startStudy(state.settings.cat); };
+  $("#startBtn").onclick = () => { current = "study"; setTab("study"); due + newToday ? startStudy("all") : renderDeck(cd.id); };
+  $("#deckBtn").onclick = () => { current = "study"; setTab("study"); renderDeck(cd.id); };
+  if (unread) $("#storyBtn").onclick = () => { current = "read"; setTab("read"); renderStory(unread.id); };
   $("#quizBtn").onclick = () => startQuiz({ type: "mix", count: 10, pool: "all", cat: "all" });
   $("#hardBtn").onclick = () => startQuiz({ type: "mix", count: 20, pool: "hard", cat: "all" });
   if (deferredInstall) $("#installBtn").onclick = async () => {
@@ -275,52 +317,95 @@ function renderHome() {
   };
 }
 
-// ============ ÇALIŞ (Flashcard) ============
+// ============ ÇALIŞ ============
 function renderStudyIntro() {
   setTitle("Çalış");
-  const cat = state.settings.cat;
-  const chips = catChips(cat, (c) => { state.settings.cat = c; save(); renderStudyIntro(); });
-  const due = dueList(cat).length;
-  const nw = Math.min(newRemaining(), newList(cat).length);
+  const due = dueList("all").length;
+  const nw = Math.min(newRemaining(), newList("all").length);
+  const tiles = DECKS.map((d, i) => {
+    const s = deckStats(d), open = deckUnlocked(i);
+    const done = s.pct >= 1;
+    return `<button class="deck ${open ? "" : "locked"} ${done ? "done" : ""}" data-deck="${i}">
+      <div class="deck-name">${open ? "" : "🔒 "}${esc(d.name)}</div>
+      <div class="deck-sub">${open ? `${s.seen}/${s.total}${s.due ? ` · <span class="due">${s.due} tekrar</span>` : ""}` : "Kilitli"}</div>
+      <div class="progress"><i style="width:${s.pct * 100}%"></i></div>
+      ${done ? `<span class="deck-check">✓</span>` : ""}
+    </button>`;
+  }).join("");
   view.innerHTML = `
-    <div class="section-title" style="margin-top:6px">Kategori</div>
-    ${chips.html}
-    <div class="card" style="margin-top:8px">
-      <div class="setting"><div><div class="lbl">Tekrar zamanı gelen</div><div class="desc">Unutmadan önce hatırlaman gerekenler</div></div><b>${due}</b></div>
-      <div class="setting"><div><div class="lbl">Bugünkü yeni kelime</div><div class="desc">Günlük limit: ${state.settings.newPerDay} (Ayarlar'dan değiştir)</div></div><b>${nw}</b></div>
+    <div class="card">
+      <div class="row"><div><div class="lbl" style="font-weight:700">Günlük çalışma</div>
+        <div class="muted small">${due} tekrar · ${nw} yeni (günlük limit ${state.settings.newPerDay})</div></div></div>
+      <div style="height:12px"></div>
+      <button class="btn primary" id="go" ${due + nw ? "" : "disabled"}>${due + nw ? `Başla (${due + nw} kart)` : "Bugünlük bitti 🎉"}</button>
     </div>
-    <button class="btn primary" id="go" ${due + nw ? "" : "disabled"}>Başla (${due + nw} kart)</button>
-    <div style="height:10px"></div>
-    <button class="btn" id="extra" ${newList(cat).length ? "" : "disabled"}>+10 Ekstra Yeni Kelime</button>
-    <div style="height:10px"></div>
-    <button class="btn ghost" id="cram">Serbest Tekrar (karışık 20 kart)</button>
-    <p class="muted small" style="margin-top:16px">
-      <b>Nasıl çalışır?</b> Kartı gör, anlamını hatırlamaya çalış, sonra cevabı aç ve ne kadar iyi bildiğini işaretle.
-      Uygulama bildiğin kelimeleri daha seyrek, zorlandıklarını daha sık sorar (aralıklı tekrar).
+    <div class="section-title">Seviyeler</div>
+    <p class="muted small" style="margin:-4px 4px 10px">Bir seviyenin %80'ini çalışınca sıradaki açılır.</p>
+    <div class="decks">${tiles}</div>
+    <div class="section-title">Kategoriye göre serbest tekrar</div>
+    <div class="chips">${[["all", "Karışık"], ...Object.entries(POS), ["star", "★ Yıldızlı"]].map(([k, v]) => `<button class="chip" data-cram="${k}">${v}</button>`).join("")}</div>
+    <p class="muted small" style="margin-top:14px">
+      <b>İpucu:</b> Kartı <b>sağa</b> kaydır = biliyorum, <b>sola</b> kaydır = bilmiyorum, <b>dokun</b> = arkasını çevir.
     </p>`;
-  chips.bind(view);
-  $("#go").onclick = () => startStudy(cat);
-  $("#extra").onclick = () => startStudy(cat, { extraNew: 10 });
-  $("#cram").onclick = () => startStudy(cat, { cram: true });
+  $("#go").onclick = () => startStudy("all");
+  view.querySelectorAll("[data-deck]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.deck;
+    if (!deckUnlocked(i)) return toast(`Önce ${DECKS[i - 1].name}'in %80'ini çalış`);
+    renderDeck(i);
+  });
+  view.querySelectorAll("[data-cram]").forEach((b) => b.onclick = () => startStudy(b.dataset.cram, { cram: true }));
+}
+
+function renderDeck(i) {
+  const d = DECKS[i]; if (!d) return renderStudyIntro();
+  const s = deckStats(d);
+  setTitle(d.name, true);
+  backHandler = () => go("study");
+  const nNew = s.total - s.seen;
+  const words = d.words.map((w) => WMAP[w]).filter(Boolean);
+  view.innerHTML = `
+    <div class="card">
+      <div class="row"><b style="font-size:18px">${esc(d.name)}</b><span class="spacer"></span><b>%${Math.round(s.pct * 100)}</b></div>
+      <div class="progress" style="margin:10px 0 12px"><i style="width:${s.pct * 100}%"></i></div>
+      <div class="stats" style="margin:0">
+        <div class="stat new"><b>${nNew}</b><span>Yeni</span></div>
+        <div class="stat learning"><b>${s.seen - s.mastered}</b><span>Öğreniliyor</span></div>
+        <div class="stat mastered"><b>${s.mastered}</b><span>Öğrenildi</span></div>
+      </div>
+    </div>
+    <button class="btn primary" id="learn" ${nNew + s.due ? "" : "disabled"}>${nNew ? `Öğren (${nNew} yeni${s.due ? ` + ${s.due} tekrar` : ""})` : s.due ? `Tekrar et (${s.due})` : "Hepsini çalıştın ✓"}</button>
+    <div style="height:10px"></div>
+    <div class="btn-row">
+      <button class="btn" id="dtest" ${words.length >= 4 ? "" : "disabled"}>Test et</button>
+      <button class="btn" id="dcram">Hızlı tekrar</button>
+    </div>
+    <div class="section-title">Bu seviyedeki kelimeler</div>
+    <div class="card" style="padding:6px 14px">${words.map((x) => `<div class="mini-row"><span class="dot ${statusOf(x.w)}"></span><b>${esc(x.w)}</b><span class="muted small ell">${esc(x.t)}</span></div>`).join("")}</div>`;
+  const back = () => renderDeck(i);
+  $("#learn").onclick = () => startStudy("all", { words: d.words, back });
+  $("#dtest").onclick = () => startQuiz({ type: "mix", count: Math.min(20, words.length), pool: "all", cat: "all", words: d.words, title: d.name });
+  $("#dcram").onclick = () => startStudy("all", { words: d.words, cram: true, back });
 }
 
 let session = null;
 function startStudy(cat, opts = {}) {
+  const set = opts.words ? new Set(opts.words) : null;
+  const ok = (x) => !set || set.has(x.w);
   let queue;
   if (opts.cram) {
-    const pool = WORDLIST.filter((x) => inCat(x, cat));
+    const pool = WORDLIST.filter((x) => inCat(x, cat) && ok(x));
     queue = shuffle(pool).slice(0, 20).map((x) => ({ w: x.w, cram: true }));
   } else {
-    const due = dueList(cat).map((x) => ({ w: x.w }));
-    const nCount = opts.extraNew ? opts.extraNew : newRemaining();
-    const fresh = newList(cat).slice(0, nCount).map((x) => ({ w: x.w, isNew: true }));
+    const due = dueList(cat).filter(ok).map((x) => ({ w: x.w }));
+    const nCount = set ? Infinity : newRemaining();
+    const fresh = newList(cat).filter(ok).slice(0, nCount).map((x) => ({ w: x.w, isNew: true }));
     // yeni kartları tekrarların arasına serpiştir
     queue = due.slice();
     fresh.forEach((f, idx) => queue.splice(Math.min(queue.length, idx * 3 + 1), 0, f));
   }
-  if (!queue.length) { toast("Çalışılacak kart yok"); renderStudyIntro(); return; }
-  session = { queue, done: 0, total: queue.length, again: 0, extra: !!opts.extraNew };
-  backHandler = () => { session = null; go("study"); };
+  if (!queue.length) { toast("Çalışılacak kart yok"); return opts.back ? opts.back() : renderStudyIntro(); }
+  session = { queue, done: 0, again: 0, back: opts.back || null, cat, opts };
+  backHandler = () => { const b = session && session.back; session = null; b ? b() : go("study"); };
   showCard(false);
 }
 
@@ -336,16 +421,34 @@ function showCard(revealed) {
   const x = WMAP[item.w];
   if (!x) { session.queue.shift(); return showCard(false); }
   if (!revealed) item.dir = dirFor();
-  setTitle(`Çalış`, true);
+  setTitle("Çalış", true);
   const c = cardOf(x.w);
   const pct = (session.done / (session.done + session.queue.length)) * 100;
   const front = item.dir === "en"
     ? `<div class="word">${esc(x.w)}</div>`
     : `<div class="word tr">${esc(x.t)}</div>`;
   const opts = [0, 1, 2, 3].map((g) => fmtInterval(nextInterval(c && c.r !== undefined ? c : null, g)));
+  let actions;
+  if (item.pending) {
+    actions = `<p class="small muted center" style="margin:12px 0 0">Bu kelime birazdan tekrar sorulacak.</p>
+      <button class="btn primary reveal" id="cont">Devam</button>`;
+  } else if (!revealed) {
+    actions = `<button class="btn primary reveal" id="reveal">Cevabı Göster</button>`;
+  } else if (item.cram) {
+    actions = `<div class="btn-row reveal"><button class="btn danger" data-g="0">Bilemedim</button><button class="btn primary" data-g="2">Bildim</button></div>`;
+  } else {
+    actions = `<div class="grades">
+        <button class="grade again" data-g="0">Bilmiyorum<small>${opts[0]}</small></button>
+        <button class="grade hard" data-g="1">Zor<small>${opts[1]}</small></button>
+        <button class="grade good" data-g="2">İyi<small>${opts[2]}</small></button>
+        <button class="grade easy" data-g="3">Kolay<small>${opts[3]}</small></button>
+      </div>`;
+  }
   view.innerHTML = `
     <div class="study-top"><span>${session.done}/${session.done + session.queue.length}</span><div class="progress"><i style="width:${pct}%"></i></div></div>
-    <div class="flash">
+    <div class="flash ${item.pending ? "missed" : ""}" id="flash">
+      <div class="swipe-label yes">BİLİYORUM</div>
+      <div class="swipe-label no">BİLMİYORUM</div>
       <div class="front">
         ${item.isNew ? `<span class="tag-new">● YENİ KELİME</span>` : ""}
         <span class="pos">${POS[x.p] || x.p}</span>
@@ -357,49 +460,94 @@ function showCard(revealed) {
         <div class="meaning">${item.dir === "en" ? esc(x.t) : esc(x.w)}</div>
         ${x.s ? `<div class="syn"><b>Eş anlamlı:</b> ${esc(x.s)}</div>` : ""}
         ${x.e ? `<div class="ex">${highlight(x.e, x.w)}</div>` : ""}
-      </div>` : ""}
+      </div>` : `<div class="tap-hint">Çevirmek için dokun</div>`}
     </div>
-    ${revealed ? (item.cram ? `
-      <div class="btn-row reveal"><button class="btn danger" data-g="0">Bilemedim</button><button class="btn primary" data-g="2">Bildim</button></div>`
-      : `
-      <div class="grades">
-        <button class="grade again" data-g="0">Bilmiyorum<small>${opts[0]}</small></button>
-        <button class="grade hard" data-g="1">Zor<small>${opts[1]}</small></button>
-        <button class="grade good" data-g="2">İyi<small>${opts[2]}</small></button>
-        <button class="grade easy" data-g="3">Kolay<small>${opts[3]}</small></button>
-      </div>`)
-      : `<button class="btn primary reveal" id="reveal">Cevabı Göster</button>`}
+    ${item.pending ? "" : `<div class="swipe-hint"><span>← Bilmiyorum</span><span>Biliyorum →</span></div>`}
+    ${actions}
     <div class="row" style="margin-top:12px">
       <button class="mini ${c?.star ? "on" : ""}" id="starBtn">${c?.star ? "★ Yıldızlı" : "☆ Yıldızla"}</button>
       <span class="spacer"></span>
-      ${!item.cram ? `<button class="mini" id="knownBtn">Zaten biliyorum</button>` : ""}
+      ${!item.cram && !item.pending ? `<button class="mini" id="knownBtn">Zaten biliyorum</button>` : ""}
     </div>`;
 
   const spk = $("#spk"); if (spk) spk.onclick = () => speak(x.w);
   if (!revealed && item.dir === "en" && state.settings.autoSpeak) speak(x.w);
   if (revealed && item.dir === "tr" && state.settings.autoSpeak) speak(x.w);
   const rv = $("#reveal"); if (rv) rv.onclick = () => showCard(true);
+  const ct = $("#cont"); if (ct) ct.onclick = () => advance(0);
   view.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => answer(+b.dataset.g));
   $("#starBtn").onclick = () => { toggleStar(x.w); showCard(revealed); };
   const kb = $("#knownBtn"); if (kb) kb.onclick = () => markKnown(x.w);
+
+  attachSwipe($("#flash"), (dir) => {
+    if (item.pending) return advance(0);
+    if (dir === "right") return answer(2);
+    if (revealed) return answer(0);
+    // görmeden "bilmiyorum" dedi: işaretle ve anlamını göster
+    applyGrade(item, 0); item.pending = true; vibrate(30); showCard(true);
+  }, () => {
+    if (item.pending) return advance(0);
+    if (!revealed) showCard(true);
+  });
 }
 
-function answer(g) {
-  const item = session.queue.shift();
+// Kartı parmakla sağa/sola kaydırma
+function attachSwipe(el, onSwipe, onTap) {
+  let sx = 0, sy = 0, dx = 0, active = false, horiz = null;
+  const yes = el.querySelector(".swipe-label.yes"), no = el.querySelector(".swipe-label.no");
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    active = true; horiz = null; sx = e.clientX; sy = e.clientY; dx = 0;
+    el.style.transition = "none";
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    dx = e.clientX - sx; const dy = e.clientY - sy;
+    if (horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      horiz = Math.abs(dx) > Math.abs(dy);
+      if (horiz) try { el.setPointerCapture(e.pointerId); } catch (err) { }
+    }
+    if (!horiz) return;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+    yes.style.opacity = Math.max(0, Math.min(1, dx / 90));
+    no.style.opacity = Math.max(0, Math.min(1, -dx / 90));
+  });
+  const end = () => {
+    if (!active) return; active = false;
+    if (horiz && Math.abs(dx) > 90) {
+      const dir = dx > 0 ? "right" : "left";
+      el.style.transition = "transform .22s ease-out, opacity .22s";
+      el.style.transform = `translateX(${dx > 0 ? 120 : -120}vw) rotate(${dx > 0 ? 20 : -20}deg)`;
+      el.style.opacity = "0";
+      setTimeout(() => onSwipe(dir), 180);
+      return;
+    }
+    el.style.transition = "transform .2s"; el.style.transform = "";
+    yes.style.opacity = 0; no.style.opacity = 0;
+    if (!horiz && Math.abs(dx) < 8) onTap();
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", () => { active = false; el.style.transform = ""; yes.style.opacity = 0; no.style.opacity = 0; });
+}
+
+function applyGrade(item, g) {
   if (item.cram) {
-    if (g === 0) { session.queue.splice(Math.min(3, session.queue.length), 0, { ...item }); session.again++; }
-    else session.done++;
     const k = todayKey(); state.history[k] = (state.history[k] || 0) + 1; state.today.reviews++; save();
-  } else {
-    grade(item.w, g);
-    if (g === 0) {
-      // aynı oturumda birkaç kart sonra tekrar göster
-      session.queue.splice(Math.min(3, session.queue.length), 0, { w: item.w });
-      session.again++;
-    } else session.done++;
-  }
-  vibrate(g === 0 ? 30 : 10);
+  } else grade(item.w, g);
+}
+function advance(g) {
+  const item = session.queue.shift();
+  if (g === 0) {
+    // aynı oturumda birkaç kart sonra tekrar göster
+    session.queue.splice(Math.min(3, session.queue.length), 0, { w: item.w, cram: item.cram });
+    session.again++;
+  } else session.done++;
   showCard(false);
+}
+function answer(g) {
+  applyGrade(session.queue[0], g);
+  vibrate(g === 0 ? 30 : 10);
+  advance(g);
 }
 
 function markKnown(w) {
@@ -419,9 +567,11 @@ function toggleStar(w) {
 }
 
 function finishStudy() {
-  const s = session; session = null; backHandler = null;
-  setTitle("Çalış");
-  const due = dueList(state.settings.cat).length;
+  const s = session; session = null;
+  setTitle("Çalış", !!s.back);
+  backHandler = s.back ? () => s.back() : null;
+  const words = [...new Set(s.opts.words || [])];
+  const due = s.opts.words ? 0 : dueList("all").length;
   view.innerHTML = `
     <div class="empty">
       <div class="big">🎉</div>
@@ -431,11 +581,111 @@ function finishStudy() {
     ${due ? `<button class="btn primary" id="more">Devam et (${due} kart)</button><div style="height:10px"></div>` : ""}
     <button class="btn" id="q">Bu kelimelerle test çöz</button>
     <div style="height:10px"></div>
-    <button class="btn ghost" id="home">Ana sayfa</button>`;
-  if (due) $("#more").onclick = () => startStudy(state.settings.cat);
-  $("#q").onclick = () => startQuiz({ type: "mix", count: 10, pool: "studied", cat: state.settings.cat });
-  $("#home").onclick = () => go("home");
+    <button class="btn ghost" id="home">${s.back ? "Geri dön" : "Ana sayfa"}</button>`;
+  if (due) $("#more").onclick = () => startStudy("all");
+  $("#q").onclick = () => startQuiz(words.length >= 4
+    ? { type: "mix", count: Math.min(20, words.length), pool: "all", cat: "all", words }
+    : { type: "mix", count: 10, pool: "studied", cat: "all" });
+  $("#home").onclick = () => (s.back ? s.back() : go("home"));
 }
+
+// ============ OKUMA ============
+function storyWords(s) {
+  const out = [];
+  for (const p of s.en) for (const m of p.matchAll(/\{([^}|]+)(?:\|([^}]+))?\}/g)) {
+    const l = (m[2] || m[1]).toLowerCase(); if (WMAP[l] && !out.includes(l)) out.push(l);
+  }
+  return out;
+}
+function storyPlain(s) { return s.en.map((p) => p.replace(/\{([^}|]+)(?:\|[^}]+)?\}/g, "$1")).join(" "); }
+function storyHtml(p) {
+  let html = "", last = 0;
+  for (const m of p.matchAll(/\{([^}|]+)(?:\|([^}]+))?\}/g)) {
+    html += esc(p.slice(last, m.index));
+    const l = (m[2] || m[1]).toLowerCase();
+    html += `<span class="wd ${statusOf(l)}" data-w="${esc(l)}" role="button" tabindex="0">${esc(m[1])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return html + esc(p.slice(last));
+}
+
+function renderRead() {
+  setTitle("Okuma");
+  view.innerHTML = `
+    <p class="muted small" style="margin:4px 4px 12px">YDS/YÖKDİL tarzı kısa metinler. Renkli kelimelere dokununca anlamı açılır.</p>
+    ${STORIES.map((s) => {
+      const ws = storyWords(s); const known = ws.filter((w) => statusOf(w) !== "new").length;
+      return `<button class="card story-item" data-id="${s.id}">
+        <div class="row"><span class="pos">${esc(s.topic)}</span><span class="spacer"></span>${state.read[s.id] ? `<span class="read-ok">✓ Okundu</span>` : ""}</div>
+        <div class="story-title">${esc(s.title)}</div>
+        <div class="muted small">${esc(s.tr)}</div>
+        <div class="row small muted" style="margin-top:8px"><span>${known}/${ws.length} kelimeyi çalıştın</span><span class="spacer"></span></div>
+        <div class="progress" style="margin-top:6px"><i style="width:${ws.length ? known / ws.length * 100 : 0}%"></i></div>
+      </button>`;
+    }).join("")}`;
+  view.querySelectorAll(".story-item").forEach((b) => b.onclick = () => renderStory(b.dataset.id));
+}
+
+function renderStory(id) {
+  const s = STORIES.find((x) => x.id === id); if (!s) return renderRead();
+  setTitle("Okuma", true);
+  backHandler = () => go("read");
+  const showTr = state.settings.showTr;
+  const ws = storyWords(s);
+  const unknown = ws.filter((w) => statusOf(w) !== "mastered");
+  view.innerHTML = `
+    <div class="card">
+      <span class="pos">${esc(s.topic)}</span>
+      <h2 class="story-h">${esc(s.title)}</h2>
+      <div class="muted small">${esc(s.tr)}</div>
+      <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+        <button class="mini" id="listen">🔊 Dinle</button>
+        <button class="mini ${showTr ? "on" : ""}" id="trBtn">🇹🇷 Çeviri ${showTr ? "açık" : "kapalı"}</button>
+      </div>
+    </div>
+    <div class="card story">
+      ${s.en.map((p, i) => `<p>${storyHtml(p)}</p>${showTr ? `<p class="tr-p">${esc(s.trText[i])}</p>` : ""}`).join("")}
+    </div>
+    <div class="legend small muted"><span><i class="dot"></i> yeni</span><span><i class="dot learning"></i> öğreniliyor</span><span><i class="dot mastered"></i> öğrenildi</span></div>
+    <button class="btn primary" id="studyW" ${unknown.length ? "" : "disabled"}>Bu metnin kelimelerini çalış (${unknown.length})</button>
+    <div style="height:10px"></div>
+    <button class="btn ${state.read[s.id] ? "ghost" : ""}" id="readBtn">${state.read[s.id] ? "✓ Okundu" : "Okudum olarak işaretle"}</button>`;
+  view.querySelectorAll(".wd").forEach((el) => el.onclick = () => openWordSheet(el.dataset.w, () => renderStory(id)));
+  $("#listen").onclick = () => speak(storyPlain(s));
+  $("#trBtn").onclick = () => { state.settings.showTr = !showTr; save(); renderStory(id); };
+  $("#studyW").onclick = () => { current = "study"; setTab("study"); startStudy("all", { words: unknown, back: () => { current = "read"; setTab("read"); renderStory(id); } }); };
+  $("#readBtn").onclick = () => { state.read[s.id] = !state.read[s.id]; save(); if (state.read[s.id]) toast("Harika! 📖"); renderStory(id); };
+}
+
+// Alttan açılan kelime kartı
+function openWordSheet(w, onChange) {
+  const x = WMAP[w]; if (!x) return;
+  const c = state.cards[w];
+  const st = { new: "Yeni", learning: "Öğreniliyor", mastered: "Öğrenildi" }[statusOf(w)];
+  closeSheet();
+  const wrap = document.createElement("div");
+  wrap.className = "sheet-wrap"; wrap.id = "sheet";
+  wrap.innerHTML = `<div class="sheet" role="dialog">
+    <div class="sheet-grip"></div>
+    <div class="row"><b style="font-size:22px">${esc(x.w)}</b><span class="pos">${POS_SHORT[x.p]}</span><span class="spacer"></span>
+      <button class="speak" id="sSpk" aria-label="Dinle">${SPEAK_ICON}</button></div>
+    <div style="font-size:18px;font-weight:700;margin-top:8px">${esc(x.t)}</div>
+    ${x.s ? `<div class="small muted" style="margin-top:6px">≈ ${esc(x.s)}</div>` : ""}
+    ${x.e ? `<div class="small" style="margin-top:8px;font-style:italic">${highlight(x.e, x.w)}</div>` : ""}
+    <div class="small muted" style="margin-top:8px">Durum: ${st}</div>
+    <div class="actions" style="display:flex;gap:8px;margin-top:14px">
+      <button class="mini ${c?.star ? "on" : ""}" id="sStar">${c?.star ? "★ Yıldızlı" : "☆ Yıldızla"}</button>
+      <span class="spacer"></span>
+      <button class="mini" id="sClose">Kapat</button>
+    </div></div>`;
+  document.body.appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add("open"));
+  wrap.onclick = (e) => { if (e.target === wrap) closeSheet(); };
+  $("#sSpk").onclick = () => speak(x.w);
+  $("#sClose").onclick = closeSheet;
+  $("#sStar").onclick = () => { toggleStar(w); closeSheet(); onChange && onChange(); openWordSheet(w, onChange); };
+}
+function closeSheet() { const s = $("#sheet"); if (s) s.remove(); }
 
 // ============ TEST ============
 const QUIZ_TYPES = [
@@ -482,6 +732,7 @@ function startQuiz(cfg) {
   let pool = WORDLIST.filter((x) => inCat(x, cfg.cat));
   if (cfg.pool === "studied") pool = pool.filter((x) => statusOf(x.w) !== "new");
   if (cfg.pool === "hard") pool = pool.filter((x) => { const c = state.cards[x.w]; return c && ((c.l || 0) > 0 || (c.qw || 0) > 0 || (c.r !== undefined && c.e < 2.3)); });
+  if (cfg.words) { const ws = new Set(cfg.words); pool = pool.filter((x) => ws.has(x.w)); }
   if (pool.length < 4) {
     current = "quiz"; setTab("quiz"); renderQuizSetup();
     toast(cfg.pool === "hard" ? "Henüz zorlandığın kelime yok — önce biraz çalış!" : cfg.pool === "studied" ? "Önce birkaç kelime çalışmalısın" : "Bu seçimde yeterli kelime yok");
@@ -698,7 +949,7 @@ function applyTheme() {
 }
 
 function renderSettings() {
-  setTitle("Ayarlar");
+  setTitle("Ayarlar", true); backHandler = () => go("home");
   const s = state.settings;
   const sel = (id, opts, val) => `<select id="${id}">${opts.map(([k, v]) => `<option value="${k}" ${String(k) === String(val) ? "selected" : ""}>${v}</option>`).join("")}</select>`;
   view.innerHTML = `
@@ -710,6 +961,9 @@ function renderSettings() {
         ${sel("dir", [["en", "İngilizce → Türkçe"], ["tr", "Türkçe → İngilizce"], ["mix", "Karışık"]], s.dir)}</div>
       <div class="setting"><div><div class="lbl">Otomatik seslendir</div><div class="desc">Kelime gösterildiğinde telaffuzu oku</div></div>
         <label class="switch"><input type="checkbox" id="autoSpeak" ${s.autoSpeak ? "checked" : ""}><span></span></label></div>
+      <div class="setting"><div><div class="lbl">Günlük hatırlatma</div><div class="desc">${NATIVE ? "Her gün bu saatte bildirim gelsin" : "Bildirimler telefona kurulan uygulamada (APK) çalışır"}</div></div>
+        <label class="switch"><input type="checkbox" id="remind" ${s.remind ? "checked" : ""} ${NATIVE ? "" : "disabled"}><span></span></label></div>
+      ${s.remind && NATIVE ? `<div class="setting"><div><div class="lbl">Hatırlatma saati</div></div><input type="time" id="remindAt" class="input" style="width:auto;margin:0" value="${esc(s.remindAt)}"></div>` : ""}
       <div class="setting"><div><div class="lbl">Tema</div></div>
         ${sel("theme", [["auto", "Sistem"], ["light", "Açık"], ["dark", "Koyu"]], s.theme)}</div>
     </div>
@@ -740,6 +994,18 @@ function renderSettings() {
   $("#dir").onchange = (e) => { s.dir = e.target.value; save(); toast("Kaydedildi"); };
   $("#autoSpeak").onchange = (e) => { s.autoSpeak = e.target.checked; save(); };
   $("#theme").onchange = (e) => { s.theme = e.target.value; save(); applyTheme(); };
+  $("#remind").onchange = async (e) => {
+    if (e.target.checked) {
+      const ok = await askNotifPermission();
+      if (!ok) { e.target.checked = false; return toast("Bildirim izni verilmedi. Telefon ayarlarından izin verebilirsin."); }
+    }
+    s.remind = e.target.checked; save();
+    await scheduleReminder();
+    toast(s.remind ? `Her gün ${s.remindAt}'de hatırlatacağım ⏰` : "Hatırlatma kapatıldı");
+    renderSettings();
+  };
+  const ra = $("#remindAt");
+  if (ra) ra.onchange = async (e) => { if (!e.target.value) return; s.remindAt = e.target.value; save(); await scheduleReminder(); toast(`Hatırlatma: her gün ${s.remindAt}`); };
   $("#addBtn").onclick = () => {
     const w = $("#nw").value.trim(), t = $("#nt").value.trim();
     if (!w || !t) return toast("Kelime ve anlam gerekli");
@@ -790,15 +1056,48 @@ function renderSettings() {
 }
 
 // ============ Başlat ============
+// ============ Günlük hatırlatma (bildirim) ============
+const NOTIF_ID = 1001;
+const NOTIF_MSGS = [
+  "Bugünkü kelimelerin seni bekliyor 📚",
+  "5 dakikalık tekrar, sınavda 5 puan olabilir 💪",
+  "Serini bozma! Bugün birkaç kart çalış 🔥",
+  "YDS'ye bir adım daha yaklaş — hadi tekrar zamanı ⏰",
+];
+async function askNotifPermission() {
+  const LN = PLUG.LocalNotifications; if (!LN) return false;
+  try {
+    let p = await LN.checkPermissions();
+    if (p.display !== "granted") p = await LN.requestPermissions();
+    return p.display === "granted";
+  } catch (e) { return false; }
+}
+async function scheduleReminder() {
+  const LN = PLUG.LocalNotifications; if (!LN) return;
+  try { await LN.cancel({ notifications: [{ id: NOTIF_ID }] }); } catch (e) { }
+  if (!state.settings.remind) return;
+  const [hour, minute] = state.settings.remindAt.split(":").map(Number);
+  try {
+    await LN.schedule({ notifications: [{
+      id: NOTIF_ID, title: "YDS Kelime",
+      body: NOTIF_MSGS[Math.floor(Math.random() * NOTIF_MSGS.length)],
+      schedule: { on: { hour, minute }, allowWhileIdle: true },
+    }] });
+  } catch (e) { toast("Bildirim kurulamadı"); }
+}
+
+buildDecks();
 applyTheme();
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
 rollDay();
 go("home");
+scheduleReminder();
 
 // Android geri tuşu: önce iç ekrandan çık, ana sayfadaysa uygulamayı kapat
 if (PLUG.App) {
   PLUG.App.addListener("backButton", () => {
-    if (backHandler) backHandler();
+    if ($("#sheet")) closeSheet();
+    else if (backHandler) backHandler();
     else if (current !== "home") go("home");
     else PLUG.App.exitApp();
   });

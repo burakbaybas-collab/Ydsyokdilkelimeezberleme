@@ -274,3 +274,60 @@ select, .input {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 textarea.input { resize: vertical; font: 12px/1.4 ui-monospace, monospace; }
+
+/* ---------- Kaydırmalı kart ---------- */
+.flash { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: grab; will-change: transform; }
+.flash.missed { box-shadow: 0 0 0 2px var(--bad), var(--shadow); }
+.swipe-label {
+  position: absolute; top: 18px; padding: 6px 12px; border-radius: 10px; font-weight: 800; font-size: 15px;
+  letter-spacing: .06em; opacity: 0; pointer-events: none; border: 2.5px solid currentColor; background: var(--surface);
+}
+.swipe-label.yes { left: 18px; color: var(--good); transform: rotate(-10deg); }
+.swipe-label.no { right: 18px; color: var(--bad); transform: rotate(10deg); }
+.tap-hint { text-align: center; font-size: 13px; color: var(--muted); margin-top: 8px; }
+.swipe-hint { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin: 10px 6px 0; }
+.swipe-hint span:first-child { color: var(--bad); }
+.swipe-hint span:last-child { color: var(--good); }
+
+/* ---------- Seviyeler ---------- */
+.decks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.deck {
+  position: relative; text-align: left; border: 0; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow);
+  padding: 12px; display: flex; flex-direction: column; gap: 6px;
+}
+.deck-name { font-weight: 700; }
+.deck-sub { font-size: 12.5px; color: var(--muted); }
+.deck-sub .due { color: var(--hard); font-weight: 700; }
+.deck.locked { opacity: .55; }
+.deck.done .progress > i { background: var(--good); }
+.deck-check { position: absolute; top: 10px; right: 12px; color: var(--good); font-weight: 800; }
+.deck-cta { display: block; width: 100%; text-align: left; border: 0; color: var(--text); font: inherit; }
+.mini-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.mini-row:last-child { border-bottom: 0; }
+.ell { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+
+/* ---------- Okuma ---------- */
+.story-item { display: block; width: 100%; text-align: left; border: 0; color: var(--text); font: inherit; }
+.story-title { font-weight: 800; font-size: 17px; margin-top: 8px; }
+.read-ok { color: var(--good); font-weight: 700; font-size: 13px; }
+.story-h { margin: 8px 0 2px; font-size: 21px; }
+.story p { font-size: 17px; line-height: 1.75; margin: 0 0 14px; }
+.story p:last-child { margin-bottom: 0; }
+.story .tr-p { font-size: 14.5px; line-height: 1.55; color: var(--muted); border-left: 3px solid var(--accent-soft); padding-left: 10px; }
+.wd { font-weight: 700; color: var(--accent); border-bottom: 2px dotted currentColor; cursor: pointer; padding: 0 1px; }
+.wd.learning { color: var(--hard); }
+.wd.mastered { color: var(--good); border-bottom-style: solid; }
+.legend { display: flex; gap: 14px; justify-content: center; margin: 0 0 14px; }
+.legend i.dot { display: inline-block; vertical-align: middle; margin-right: 4px; background: var(--accent); }
+.legend i.dot.learning { background: var(--hard); }
+.legend i.dot.mastered { background: var(--good); }
+
+/* ---------- Alt sayfa (kelime kartı) ---------- */
+.sheet-wrap { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0); transition: background .2s; display: flex; align-items: flex-end; }
+.sheet-wrap.open { background: rgba(0, 0, 0, .35); }
+.sheet {
+  width: 100%; max-width: 640px; margin: 0 auto; background: var(--surface); border-radius: 20px 20px 0 0;
+  padding: 10px 18px calc(20px + env(safe-area-inset-bottom)); transform: translateY(100%); transition: transform .22s ease-out;
+}
+.sheet-wrap.open .sheet { transform: none; }
+.sheet-grip { width: 40px; height: 5px; border-radius: 9px; background: var(--border); margin: 0 auto 12px; }

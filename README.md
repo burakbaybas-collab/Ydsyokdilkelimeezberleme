@@ -7,6 +7,10 @@ Android telefonda çalışan, internetsiz kullanılabilen İngilizce kelime ezbe
 - **428 hazır kelime:** YDS/YÖKDİL'de sık çıkan fiiller, sıfatlar, isimler, zarflar, phrasal verb'ler ve bağlaçlar. Her kelimenin Türkçe anlamı, eş anlamlıları ve örnek cümlesi var.
 - **Aralıklı tekrar (SRS):** Bildiğin kelimeleri seyrek, zorlandıklarını sık sorar. Günlük yeni kelime sayısı ayarlanabilir.
 - **Testler:** İngilizce→Türkçe, Türkçe→İngilizce, eş anlamlı bulma, cümlede boşluk doldurma (sınav formatı). Yanlışlar "Zor Kelimeler" listesine düşer.
+- **Kaydırmalı kartlar:** Sağa kaydır = biliyorum, sola = bilmiyorum, dokun = çevir.
+- **Seviyeler:** 20'şer kelimelik desteler; bir seviyenin %80'i çalışılınca sıradaki açılır.
+- **Okuma:** YDS tarzı 12 kısa akademik metin; kelimelere dokununca anlamı açılır, Türkçe çeviri ve sesli dinleme var.
+- **Günlük hatırlatma:** Seçilen saatte telefon bildirimi (APK sürümünde).
 - **Telaffuz:** Telefonun İngilizce sesiyle kelimeyi okur.
 - **Kelime listesi:** Arama, kategori/durum filtresi, yıldızlama.
 - **Kendi kelimeni ekle**, yedeği indir/yükle, koyu tema, günlük seri.
