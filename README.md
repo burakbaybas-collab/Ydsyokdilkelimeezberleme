@@ -11,7 +11,17 @@ Android telefonda çalışan, internetsiz kullanılabilen İngilizce kelime ezbe
 - **Kelime listesi:** Arama, kategori/durum filtresi, yıldızlama.
 - **Kendi kelimeni ekle**, yedeği indir/yükle, koyu tema, günlük seri.
 
-## Telefona kurulum
+## Telefona kurulum (APK)
+
+Telefonda şu bağlantıyı aç, inen **YDS-Kelime.apk** dosyasına dokun ve kur:
+
+https://github.com/burakbaybas-collab/Ydsyokdilkelimeezberleme/releases/latest/download/YDS-Kelime.apk
+
+İlk seferde "bilinmeyen kaynaklardan yükleme" izni istenir; izin ver. Her kod değişikliğinde GitHub yeni APK'yı otomatik derler; aynı bağlantıdan indirip üstüne kurunca ilerleme silinmez.
+
+`signing/debug.keystore` sadece bu kişisel uygulamanın güncellemelerinin üstüne kurulabilmesi için var; Play Store'a yüklenecekse ayrı, gizli bir anahtar kullanılmalı.
+
+## Alternatif: tarayıcıdan kurulum (PWA)
 
 1. Uygulamanın adresini Android'de **Chrome** ile aç.
 2. Ana sayfadaki **"Uygulamayı Telefona Yükle"** düğmesine dokun (ya da Chrome menüsü ⋮ → **Ana ekrana ekle / Uygulamayı yükle**).
